@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -17,20 +18,26 @@ import (
 // Server is a self-contained Prometheus metrics HTTP server.
 // It owns its own prometheus.Registry; prometheus.DefaultRegisterer is never touched.
 type Server struct {
-	addr     string
 	listener net.Listener
 	registry *prometheus.Registry
 	logr     *zap.Logger
+	once     sync.Once
+	served   bool
 }
 
-// NewServer constructs a Server bound to addr (host:port).
+// NewServer binds a TCP listener on addr (host:port) and constructs a Server.
+// The listener is bound synchronously so Addr() is meaningful immediately.
 // The server is not started until Serve is called.
-func NewServer(addr string, logr *zap.Logger) *Server {
+func NewServer(addr string, logr *zap.Logger) (*Server, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("metrics listen: %w", err)
+	}
 	return &Server{
-		addr:     addr,
+		listener: ln,
 		registry: prometheus.NewRegistry(),
 		logr:     logr,
-	}
+	}, nil
 }
 
 // Registerer returns the registerer for this server. Pass to component
@@ -40,23 +47,20 @@ func (s *Server) Registerer() prometheus.Registerer {
 	return s.registry
 }
 
-// Addr returns the actual listening address. After Serve has started,
-// this resolves an addr of "host:0" to the OS-assigned port.
+// Addr returns the actual listening address.
 func (s *Server) Addr() string {
-	if s.listener != nil {
-		return s.listener.Addr().String()
-	}
-	return s.addr
+	return s.listener.Addr().String()
 }
 
-// Serve binds the listener, runs the HTTP server, and returns when ctx is
-// cancelled or the server fails. Shutdown is graceful with a 5s timeout.
+// Serve runs the HTTP server and returns when ctx is cancelled or the server
+// fails. Shutdown is graceful with a 5s timeout. Calling Serve more than once
+// returns ErrAlreadyServed; the first call owns the listener.
 func (s *Server) Serve(ctx context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
-	if err != nil {
-		return fmt.Errorf("metrics listen: %w", err)
+	var ran bool
+	s.once.Do(func() { ran = true; s.served = true })
+	if !ran {
+		return ErrAlreadyServed
 	}
-	s.listener = ln
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(s.registry, promhttp.HandlerOpts{
@@ -67,8 +71,8 @@ func (s *Server) Serve(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		s.logr.Info("metrics server started", zap.String("address", ln.Addr().String()))
-		errCh <- httpSrv.Serve(ln)
+		s.logr.Info("metrics server started", zap.String("address", s.listener.Addr().String()))
+		errCh <- httpSrv.Serve(s.listener)
 	}()
 
 	select {
@@ -86,3 +90,6 @@ func (s *Server) Serve(ctx context.Context) error {
 		return err
 	}
 }
+
+// ErrAlreadyServed is returned by Serve when called more than once on the same Server.
+var ErrAlreadyServed = errors.New("metrics: Serve called more than once")
