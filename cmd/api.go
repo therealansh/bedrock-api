@@ -10,6 +10,7 @@ import (
 	"github.com/amirhnajafiz/bedrock-api/internal/logger"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/httpmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/workermetrics"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/zmqmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/http"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/zmq"
 	"github.com/amirhnajafiz/bedrock-api/internal/workers"
@@ -113,6 +114,7 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 	// build component metric structs
 	httpMetrics := httpmetrics.New(componentReg)
 	workerMetrics := workermetrics.New(componentReg)
+	zmqMetrics := zmqmetrics.New(componentReg)
 
 	// start the workers
 	dockerdHealthChannel := make(chan string)
@@ -143,6 +145,7 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 	}.Build(
 		zmqAddress,
 		cfg.SocketHandlers,
+		zmqMetrics,
 	)
 	erg.Go(func() error {
 		err := zmqServer.Serve(ectx)

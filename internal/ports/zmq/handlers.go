@@ -31,6 +31,7 @@ func (z ZMQServer) socketReceiver(ctx context.Context, router *goczmq.Sock, chan
 		if err != nil {
 			if !errors.Is(err, goczmq.ErrTimeout) && !errors.Is(err, goczmq.ErrRecvFrame) {
 				z.Logr.Warn("failed to receive message", zap.Error(err))
+				z.zmqMetrics.IncError("in")
 			}
 
 			continue
@@ -56,6 +57,7 @@ func (z ZMQServer) socketSender(ctx context.Context, router *goczmq.Sock, channe
 		case event := <-channel:
 			if err := router.SendMessage(event); err != nil {
 				z.Logr.Warn("failed to send message", zap.Error(err))
+				z.zmqMetrics.IncError("out")
 				return fmt.Errorf("sender router failed: %v", err)
 			}
 
@@ -127,6 +129,8 @@ func (z ZMQServer) processPacketData(raw []byte) []byte {
 
 	// read events from packet events and update session status in KV storage accordingly
 	for _, event := range pkt.Events {
+		z.zmqMetrics.IncMessage("in", event.GetEventType())
+
 		// get the session id from header
 		sid := event.GetSessionId()
 
@@ -216,6 +220,10 @@ func (z ZMQServer) processPacketData(raw []byte) []byte {
 					WithPayload(nil),
 			)
 		}
+	}
+
+	for _, ev := range events {
+		z.zmqMetrics.IncMessage("out", ev.GetEventType())
 	}
 
 	// send the response packet back to the sender
