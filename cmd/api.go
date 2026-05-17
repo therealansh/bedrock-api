@@ -9,6 +9,7 @@ import (
 	"github.com/amirhnajafiz/bedrock-api/internal/configs"
 	"github.com/amirhnajafiz/bedrock-api/internal/logger"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/httpmetrics"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/workermetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/http"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/zmq"
 	"github.com/amirhnajafiz/bedrock-api/internal/workers"
@@ -100,22 +101,35 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 	dockerdHealthCheckInterval, _ := time.ParseDuration(cfg.DockerDHealthCheckInterval)
 	sessionStatusCheckInterval, _ := time.ParseDuration(cfg.SessionStatusCheckInterval)
 
+	// resolve a registerer for component metric structs: real registry when
+	// the metrics server is on, throwaway registry otherwise.
+	var componentReg prometheus.Registerer
+	if metricsSrv != nil {
+		componentReg = metricsSrv.Registerer()
+	} else {
+		componentReg = prometheus.NewRegistry()
+	}
+
+	// build component metric structs
+	httpMetrics := httpmetrics.New(componentReg)
+	workerMetrics := workermetrics.New(componentReg)
+
 	// start the workers
 	dockerdHealthChannel := make(chan string)
 	erg.Go(func() error {
-		workers.WorkerDockerDHealthCheck(ectx, dockerdHealthChannel, logr.Named("dockerd-health"), dockerdHealthCheckInterval)
+		workers.WorkerDockerDHealthCheck(ectx, dockerdHealthChannel, logr.Named("dockerd-health"), dockerdHealthCheckInterval, workerMetrics)
 		logr.Info("docker daemon health check worker stopped")
 
 		return nil
 	})
 	erg.Go(func() error {
-		workers.WorkerCheckExpiredSessions(ectx, logr.Named("session-worker"), sessionStatusCheckInterval)
+		workers.WorkerCheckExpiredSessions(ectx, logr.Named("session-worker"), sessionStatusCheckInterval, workerMetrics)
 		logr.Info("session status check worker stopped")
 
 		return nil
 	})
 	erg.Go(func() error {
-		workers.WorkerRemoveFinishedSessions(ectx, logr.Named("cleanup-worker"), sessionStatusCheckInterval)
+		workers.WorkerRemoveFinishedSessions(ectx, logr.Named("cleanup-worker"), sessionStatusCheckInterval, workerMetrics)
 		logr.Info("cleanup worker stopped")
 
 		return nil
@@ -136,18 +150,6 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 
 		return err
 	})
-
-	// resolve a registerer for component metric structs: real registry when
-	// the metrics server is on, throwaway registry otherwise.
-	var componentReg prometheus.Registerer
-	if metricsSrv != nil {
-		componentReg = metricsSrv.Registerer()
-	} else {
-		componentReg = prometheus.NewRegistry()
-	}
-
-	// build component metric structs
-	httpMetrics := httpmetrics.New(componentReg)
 
 	// build and start the HTTP server in a separate goroutine
 	httpServer := http.HTTPServer{

@@ -34,7 +34,7 @@ func TestWorkerCheckExpiredSessions(t *testing.T) {
 	})
 
 	// start the WorkerCheckExpiredSessions in a separate goroutine
-	go workers.WorkerCheckExpiredSessions(ctx, logr.Named("session-worker"), 1*time.Second)
+	go workers.WorkerCheckExpiredSessions(ctx, logr.Named("session-worker"), 1*time.Second, nil)
 
 	// session must exist now
 	if sess, err := ss.GetSession("1", "d1"); err != nil {
@@ -73,7 +73,7 @@ func TestWorkerDockerDHealthCheck(t *testing.T) {
 	sc := scheduler.NewRoundRobin()
 
 	// start the WorkerDockerDHealthCheck in a separate goroutine
-	go workers.WorkerDockerDHealthCheck(ctx, input, logr.Named("dockerd-health"), 3*time.Second)
+	go workers.WorkerDockerDHealthCheck(ctx, input, logr.Named("dockerd-health"), 3*time.Second, nil)
 
 	// simulate sending health updates for Docker daemons
 	input <- "dockerd1"
@@ -129,7 +129,7 @@ func TestWorkerRemoveFinishedSessions(t *testing.T) {
 	})
 
 	// start the WorkerRemoveFinishedSessions in a separate goroutine
-	go workers.WorkerRemoveFinishedSessions(ctx, logr.Named("remove-sessions"), 1*time.Second)
+	go workers.WorkerRemoveFinishedSessions(ctx, logr.Named("remove-sessions"), 1*time.Second, nil)
 
 	time.Sleep(5 * time.Second)
 
