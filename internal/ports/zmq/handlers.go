@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/amirhnajafiz/bedrock-api/pkg/enums"
 	"github.com/amirhnajafiz/bedrock-api/pkg/models"
@@ -161,7 +162,9 @@ func (z ZMQServer) processPacketData(raw []byte) []byte {
 		}
 
 		// use state machine for safe state transition
-		record.Status = z.stateMachine.Transition(record.Status, newSessionStatus)
+		priorStatus := record.Status
+		newStatus := z.stateMachine.Transition(record.Status, newSessionStatus)
+		record.Status = newStatus
 
 		// update the session in KV storage
 		if err := z.sessionStore.SaveSession(record); err != nil {
@@ -172,6 +175,10 @@ func (z ZMQServer) processPacketData(raw []byte) []byte {
 				zap.String("dockerd id", dockerd),
 			)
 			continue
+		}
+
+		if newStatus != priorStatus {
+			z.sessionMetrics.ObserveCompleted(newStatus, time.Since(record.CreatedAt))
 		}
 	}
 

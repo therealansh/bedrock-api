@@ -62,6 +62,8 @@ func (h HTTPServer) createSession(c *echo.Context) error {
 		return c.String(http.StatusInternalServerError, "failed to save session")
 	}
 
+	h.sessionMetrics.IncCreated()
+
 	return c.JSON(http.StatusCreated, ToResponseSession(session))
 }
 
@@ -97,6 +99,8 @@ func (h HTTPServer) updateSession(c *echo.Context) error {
 		h.Logr.Warn("failed to save session", zap.Error(err), zap.String("session id", id), zap.String("dockerd id", session.DockerDId))
 		return c.String(http.StatusInternalServerError, "failed to save session")
 	}
+
+	h.sessionMetrics.ObserveCompleted(session.Status, time.Since(session.CreatedAt))
 
 	return c.JSON(http.StatusOK, ToResponseSession(session))
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/amirhnajafiz/bedrock-api/internal/components/sessions"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/sessionmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/zmqmetrics"
 	statemachine "github.com/amirhnajafiz/bedrock-api/internal/state_machine"
 	"github.com/amirhnajafiz/bedrock-api/internal/storage"
@@ -22,18 +23,20 @@ type ZMQServer struct {
 	Logr                 *zap.Logger
 
 	// private modules
-	eventHandlers int
-	address       string
-	sessionStore  sessions.SessionStore
-	stateMachine  *statemachine.StateMachine
-	zmqMetrics    *zmqmetrics.ZMQMetrics
+	eventHandlers  int
+	address        string
+	sessionStore   sessions.SessionStore
+	stateMachine   *statemachine.StateMachine
+	zmqMetrics     *zmqmetrics.ZMQMetrics
+	sessionMetrics *sessionmetrics.SessionMetrics
 }
 
 // Build initializes the ZMQServer with the specified address and returns the server instance.
-func (z ZMQServer) Build(address string, eventHandlers int, zmqMetrics *zmqmetrics.ZMQMetrics) *ZMQServer {
+func (z ZMQServer) Build(address string, eventHandlers int, zmqMetrics *zmqmetrics.ZMQMetrics, sessionMetrics *sessionmetrics.SessionMetrics) *ZMQServer {
 	z.address = address
 	z.eventHandlers = eventHandlers
 	z.zmqMetrics = zmqMetrics
+	z.sessionMetrics = sessionMetrics
 
 	z.sessionStore = sessions.NewSessionStore(storage.NewGoCache())
 	z.stateMachine = statemachine.NewStateMachine()

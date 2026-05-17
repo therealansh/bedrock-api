@@ -7,6 +7,7 @@ import (
 	"github.com/amirhnajafiz/bedrock-api/internal/components/sessions"
 	zmqclient "github.com/amirhnajafiz/bedrock-api/internal/components/zmq_client"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/httpmetrics"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/sessionmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/scheduler"
 	"github.com/amirhnajafiz/bedrock-api/internal/state_machine"
 	"github.com/amirhnajafiz/bedrock-api/internal/storage"
@@ -22,19 +23,21 @@ type HTTPServer struct {
 	Logr *zap.Logger
 
 	// private modules
-	address      string
-	scheduler    scheduler.Scheduler
-	sessionStore sessions.SessionStore
-	logStore     logs.LogStore
-	zclient      *zmqclient.ZMQClient
-	stateMachine *statemachine.StateMachine
-	httpMetrics  *httpmetrics.HTTPMetrics
+	address        string
+	scheduler      scheduler.Scheduler
+	sessionStore   sessions.SessionStore
+	logStore       logs.LogStore
+	zclient        *zmqclient.ZMQClient
+	stateMachine   *statemachine.StateMachine
+	httpMetrics    *httpmetrics.HTTPMetrics
+	sessionMetrics *sessionmetrics.SessionMetrics
 }
 
 // NewHTTPServer creates and returns a new instance of HTTPServer.
-func (h HTTPServer) Build(address, socketAddress string, httpMetrics *httpmetrics.HTTPMetrics) *HTTPServer {
+func (h HTTPServer) Build(address, socketAddress string, httpMetrics *httpmetrics.HTTPMetrics, sessionMetrics *sessionmetrics.SessionMetrics) *HTTPServer {
 	h.address = address
 	h.httpMetrics = httpMetrics
+	h.sessionMetrics = sessionMetrics
 
 	h.scheduler = scheduler.NewRoundRobin()
 	h.sessionStore = sessions.NewSessionStore(storage.NewGoCache())
