@@ -55,3 +55,53 @@ func TestLoadConfigParsesMetricsFields(t *testing.T) {
 		t.Errorf("MetricsPort = %d, want 9191", cfg.API.MetricsPort)
 	}
 }
+
+func TestLoadConfigRejectsInvalidMetricsPort(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "c.yaml")
+	contents := []byte(`api:
+  log_level: info
+  http_host: 127.0.0.1
+  http_port: 8080
+  socket_host: 127.0.0.1
+  socket_port: 8081
+  socket_handlers: 1
+  dockerd_health_check_interval: 15s
+  session_status_check_interval: 10s
+  metrics_enabled: true
+  metrics_host: 127.0.0.1
+  metrics_port: 70000
+`)
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := configs.LoadConfig(path); err == nil {
+		t.Fatal("LoadConfig: want error for out-of-range metrics_port, got nil")
+	}
+}
+
+func TestLoadConfigRejectsInvalidMetricsHost(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "c.yaml")
+	contents := []byte(`api:
+  log_level: info
+  http_host: 127.0.0.1
+  http_port: 8080
+  socket_host: 127.0.0.1
+  socket_port: 8081
+  socket_handlers: 1
+  dockerd_health_check_interval: 15s
+  session_status_check_interval: 10s
+  metrics_enabled: true
+  metrics_host: not-an-ip
+  metrics_port: 9090
+`)
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := configs.LoadConfig(path); err == nil {
+		t.Fatal("LoadConfig: want error for invalid metrics_host, got nil")
+	}
+}
