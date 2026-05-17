@@ -11,6 +11,7 @@ import (
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/http"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/zmq"
 	"github.com/amirhnajafiz/bedrock-api/internal/workers"
+	"github.com/amirhnajafiz/bedrock-api/pkg/metrics"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -69,8 +70,29 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 	// create a new logger instance
 	logr := logger.New(cfg.LogLevel)
 
+	// build the metrics server (skipped when disabled)
+	var metricsSrv *metrics.Server
+	if cfg.MetricsEnabled {
+		metricsAddr := fmt.Sprintf("%s:%d", cfg.MetricsHost, cfg.MetricsPort)
+		var err error
+		metricsSrv, err = metrics.NewServer(metricsAddr, logr.Named("metrics"))
+		if err != nil {
+			return fmt.Errorf("metrics server init: %w", err)
+		}
+		metrics.RegisterRuntime(metricsSrv.Registerer())
+	}
+
 	// create an errgroup with the provided context
 	erg, ectx := errgroup.WithContext(ctx)
+
+	// start the metrics server if enabled
+	if metricsSrv != nil {
+		erg.Go(func() error {
+			err := metricsSrv.Serve(ectx)
+			logr.Info("metrics server stopped", zap.Error(err))
+			return err
+		})
+	}
 
 	// parse durations
 	dockerdHealthCheckInterval, _ := time.ParseDuration(cfg.DockerDHealthCheckInterval)
