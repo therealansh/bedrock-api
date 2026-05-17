@@ -8,11 +8,13 @@ import (
 
 	"github.com/amirhnajafiz/bedrock-api/internal/configs"
 	"github.com/amirhnajafiz/bedrock-api/internal/logger"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/httpmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/http"
 	"github.com/amirhnajafiz/bedrock-api/internal/ports/zmq"
 	"github.com/amirhnajafiz/bedrock-api/internal/workers"
 	"github.com/amirhnajafiz/bedrock-api/pkg/metrics"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -135,12 +137,25 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 		return err
 	})
 
+	// resolve a registerer for component metric structs: real registry when
+	// the metrics server is on, throwaway registry otherwise.
+	var componentReg prometheus.Registerer
+	if metricsSrv != nil {
+		componentReg = metricsSrv.Registerer()
+	} else {
+		componentReg = prometheus.NewRegistry()
+	}
+
+	// build component metric structs
+	httpMetrics := httpmetrics.New(componentReg)
+
 	// build and start the HTTP server in a separate goroutine
 	httpServer := http.HTTPServer{
 		Logr: logr.Named("http"),
 	}.Build(
 		fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
 		zmqAddress,
+		httpMetrics,
 	)
 	erg.Go(func() error {
 		err := httpServer.Serve()

@@ -6,6 +6,7 @@ import (
 	"github.com/amirhnajafiz/bedrock-api/internal/components/logs"
 	"github.com/amirhnajafiz/bedrock-api/internal/components/sessions"
 	zmqclient "github.com/amirhnajafiz/bedrock-api/internal/components/zmq_client"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/httpmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/scheduler"
 	"github.com/amirhnajafiz/bedrock-api/internal/state_machine"
 	"github.com/amirhnajafiz/bedrock-api/internal/storage"
@@ -27,11 +28,13 @@ type HTTPServer struct {
 	logStore     logs.LogStore
 	zclient      *zmqclient.ZMQClient
 	stateMachine *statemachine.StateMachine
+	httpMetrics  *httpmetrics.HTTPMetrics
 }
 
 // NewHTTPServer creates and returns a new instance of HTTPServer.
-func (h HTTPServer) Build(address, socketAddress string) *HTTPServer {
+func (h HTTPServer) Build(address, socketAddress string, httpMetrics *httpmetrics.HTTPMetrics) *HTTPServer {
 	h.address = address
+	h.httpMetrics = httpMetrics
 
 	h.scheduler = scheduler.NewRoundRobin()
 	h.sessionStore = sessions.NewSessionStore(storage.NewGoCache())
@@ -48,6 +51,12 @@ func (h HTTPServer) Serve() error {
 
 	// set the health handler
 	e.GET("/health", h.health)
+
+	// metrics middleware must be registered before other middleware so it
+	// observes the full handler duration including downstream middleware.
+	if h.httpMetrics != nil {
+		e.Use(h.httpMetrics.Middleware())
+	}
 
 	// set the middlewares
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
