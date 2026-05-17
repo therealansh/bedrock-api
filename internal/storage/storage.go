@@ -11,6 +11,7 @@ var (
 	// goCacheBackendInstance is a singleton instance of the go-cache backend for KVStorage.
 	goCacheBackendInstance KVStorage
 	glock                  sync.Mutex
+	metricsDecorator       func(KVStorage) KVStorage
 )
 
 // KVStorage represents a key-value storage backend.
@@ -27,13 +28,31 @@ type KVStorage interface {
 	List(wildcard string) ([][]byte, error)
 }
 
-// NewGoCache returns a singleton instance of a KVStorage implementation using go-cache as the backend.
+// SetMetricsDecorator registers a decorator applied to the singleton the
+// first time NewGoCache is called. It is a no-op once the singleton has been
+// materialized, so callers must invoke this during process startup before any
+// other code reaches NewGoCache. Passing nil clears the decorator.
+func SetMetricsDecorator(d func(KVStorage) KVStorage) {
+	glock.Lock()
+	defer glock.Unlock()
+	metricsDecorator = d
+}
+
+// NewGoCache returns a singleton instance of a KVStorage implementation using
+// go-cache as the backend. If a metrics decorator has been registered via
+// SetMetricsDecorator before this is first called, the singleton is wrapped
+// with that decorator.
 func NewGoCache() KVStorage {
 	glock.Lock()
 	defer glock.Unlock()
 
 	if goCacheBackendInstance == nil {
-		goCacheBackendInstance = gocache.NewBackend(1 * time.Minute)
+		base := gocache.NewBackend(1 * time.Minute)
+		if metricsDecorator != nil {
+			goCacheBackendInstance = metricsDecorator(base)
+		} else {
+			goCacheBackendInstance = base
+		}
 	}
 
 	return goCacheBackendInstance
