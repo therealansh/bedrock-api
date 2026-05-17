@@ -21,6 +21,9 @@ func DefaultAPIConfig() *APIConfig {
 		DockerDHealthCheckInterval: "1m",
 		SessionStatusCheckInterval: "30s",
 		BedrockTracerImage:         "ghcr.io/amirhnajafiz/bedrock-tracer:v0.0.7-beta",
+		MetricsEnabled:             true,
+		MetricsHost:                "127.0.0.1",
+		MetricsPort:                9090,
 	}
 }
 

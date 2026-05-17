@@ -24,6 +24,9 @@ type APIConfig struct {
 	DockerDHealthCheckInterval string `koanf:"dockerd_health_check_interval" validate:"duration"`
 	SessionStatusCheckInterval string `koanf:"session_status_check_interval" validate:"duration"`
 	BedrockTracerImage         string `koanf:"bedrock_tracer_image"`
+	MetricsEnabled             bool   `koanf:"metrics_enabled"`
+	MetricsHost                string `koanf:"metrics_host" validate:"omitempty,ip"`
+	MetricsPort                int    `koanf:"metrics_port" validate:"min=1,max=65535"`
 }
 
 // DockerdConfig represents the configuration for the Docker Daemon.
