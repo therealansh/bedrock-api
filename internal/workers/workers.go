@@ -34,10 +34,8 @@ func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval 
 			records, err := ss.ListSessions()
 			if err != nil {
 				logr.Error("failed to list sessions", zap.Error(err))
-				if m != nil {
-					m.IncError(workerName)
-					m.ObserveTick(workerName, time.Since(tickStart))
-				}
+				m.IncError(workerName)
+				m.ObserveTick(workerName, time.Since(tickStart))
 				continue
 			}
 
@@ -50,16 +48,12 @@ func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval 
 					logr.Debug("session expired", zap.String("session_id", session.Id))
 					if err := ss.SaveSession(session); err != nil {
 						logr.Error("failed to update session", zap.Error(err))
-						if m != nil {
-							m.IncError(workerName)
-						}
+						m.IncError(workerName)
 					}
 				}
 			}
 
-			if m != nil {
-				m.ObserveTick(workerName, time.Since(tickStart))
-			}
+			m.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }
@@ -95,9 +89,7 @@ func WorkerDockerDHealthCheck(ctx context.Context, input chan string, logr *zap.
 				}
 			}
 
-			if m != nil {
-				m.ObserveTick(workerName, time.Since(tickStart))
-			}
+			m.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }
@@ -123,10 +115,8 @@ func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interva
 			records, err := ss.ListSessions()
 			if err != nil {
 				logr.Error("failed to list sessions", zap.Error(err))
-				if m != nil {
-					m.IncError(workerName)
-					m.ObserveTick(workerName, time.Since(tickStart))
-				}
+				m.IncError(workerName)
+				m.ObserveTick(workerName, time.Since(tickStart))
 				continue
 			}
 
@@ -142,17 +132,13 @@ func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interva
 						logr.Debug("marking session as deleted", zap.String("session_id", session.Id))
 						if err := ss.SaveSession(session); err != nil {
 							logr.Error("failed to update session", zap.Error(err))
-							if m != nil {
-								m.IncError(workerName)
-							}
+							m.IncError(workerName)
 						}
 					}
 				}
 			}
 
-			if m != nil {
-				m.ObserveTick(workerName, time.Since(tickStart))
-			}
+			m.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }

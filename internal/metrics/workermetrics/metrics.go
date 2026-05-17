@@ -45,13 +45,21 @@ func New(reg prometheus.Registerer) *WorkerMetrics {
 }
 
 // ObserveTick records a completed tick of the named worker.
+// It is safe to call on a nil receiver; that no-ops.
 func (m *WorkerMetrics) ObserveTick(worker string, d time.Duration) {
+	if m == nil {
+		return
+	}
 	m.ticksTotal.WithLabelValues(worker).Inc()
 	m.tickDuration.WithLabelValues(worker).Observe(d.Seconds())
 }
 
 // IncError increments the error counter for the named worker.
+// It is safe to call on a nil receiver; that no-ops.
 func (m *WorkerMetrics) IncError(worker string) {
+	if m == nil {
+		return
+	}
 	m.errorsTotal.WithLabelValues(worker).Inc()
 }
 

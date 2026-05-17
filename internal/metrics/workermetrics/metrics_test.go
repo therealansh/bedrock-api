@@ -37,3 +37,10 @@ func TestIncErrorIncrementsErrorCounter(t *testing.T) {
 		t.Errorf("errors_total{dockerd_health} = %v, want 1", got)
 	}
 }
+
+func TestMethodsAreNilSafe(t *testing.T) {
+	// Calling ObserveTick or IncError on a nil receiver must not panic.
+	var m *workermetrics.WorkerMetrics
+	m.ObserveTick("any", time.Millisecond)
+	m.IncError("any")
+}
