@@ -7,11 +7,15 @@ import (
 
 	"github.com/amirhnajafiz/bedrock-api/internal/components/sessions"
 	"github.com/amirhnajafiz/bedrock-api/internal/logger"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/sessionmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/scheduler"
 	"github.com/amirhnajafiz/bedrock-api/internal/storage"
 	"github.com/amirhnajafiz/bedrock-api/internal/workers"
 	"github.com/amirhnajafiz/bedrock-api/pkg/enums"
 	"github.com/amirhnajafiz/bedrock-api/pkg/models"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestWorkerCheckExpiredSessions(t *testing.T) {
@@ -34,7 +38,7 @@ func TestWorkerCheckExpiredSessions(t *testing.T) {
 	})
 
 	// start the WorkerCheckExpiredSessions in a separate goroutine
-	go workers.WorkerCheckExpiredSessions(ctx, logr.Named("session-worker"), 1*time.Second, nil)
+	go workers.WorkerCheckExpiredSessions(ctx, logr.Named("session-worker"), 1*time.Second, nil, nil)
 
 	// session must exist now
 	if sess, err := ss.GetSession("1", "d1"); err != nil {
@@ -73,7 +77,7 @@ func TestWorkerDockerDHealthCheck(t *testing.T) {
 	sc := scheduler.NewRoundRobin()
 
 	// start the WorkerDockerDHealthCheck in a separate goroutine
-	go workers.WorkerDockerDHealthCheck(ctx, input, logr.Named("dockerd-health"), 3*time.Second, nil)
+	go workers.WorkerDockerDHealthCheck(ctx, input, logr.Named("dockerd-health"), 3*time.Second, nil, nil)
 
 	// simulate sending health updates for Docker daemons
 	input <- "dockerd1"
@@ -148,4 +152,42 @@ func TestWorkerRemoveFinishedSessions(t *testing.T) {
 
 	// cancel the context to stop the worker
 	cancel()
+}
+
+func TestWorkerCheckExpiredSessionsReconcilesSessionMetrics(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	logr := logger.New("info")
+
+	reg := prometheus.NewRegistry()
+	sm := sessionmetrics.New(reg)
+
+	ss := sessions.NewSessionStore(storage.NewGoCache())
+	_ = ss.SaveSession(&models.Session{
+		Id:        "reconcile-a",
+		DockerDId: "d1",
+		CreatedAt: time.Now(),
+		Status:    enums.SessionStatusRunning,
+		Spec:      models.Spec{TTL: 10 * time.Minute},
+	})
+	_ = ss.SaveSession(&models.Session{
+		Id:        "reconcile-b",
+		DockerDId: "d1",
+		CreatedAt: time.Now(),
+		Status:    enums.SessionStatusRunning,
+		Spec:      models.Spec{TTL: 10 * time.Minute},
+	})
+
+	go workers.WorkerCheckExpiredSessions(ctx, logr.Named("session-worker"), 500*time.Millisecond, nil, sm)
+
+	// give the worker at least one full tick to reconcile
+	time.Sleep(1500 * time.Millisecond)
+
+	if got := testutil.ToFloat64(sm.SessionsByStatus().WithLabelValues("running")); got < 2 {
+		t.Errorf("sessions_by_status{running} = %v, want >= 2", got)
+	}
+	if got := testutil.ToFloat64(sm.DockerdSessions().WithLabelValues("d1")); got < 2 {
+		t.Errorf("dockerd_sessions{d1} = %v, want >= 2", got)
+	}
 }

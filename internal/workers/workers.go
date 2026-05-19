@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/amirhnajafiz/bedrock-api/internal/components/sessions"
+	"github.com/amirhnajafiz/bedrock-api/internal/metrics/sessionmetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/metrics/workermetrics"
 	"github.com/amirhnajafiz/bedrock-api/internal/scheduler"
 	"github.com/amirhnajafiz/bedrock-api/internal/storage"
@@ -14,7 +15,7 @@ import (
 )
 
 // WorkerCheckExpiredSessions continuously checks for expired sessions in the session store and removes them at regular intervals.
-func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval time.Duration, m *workermetrics.WorkerMetrics) {
+func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval time.Duration, wm *workermetrics.WorkerMetrics, sm *sessionmetrics.SessionMetrics) {
 	const workerName = "expired_sessions"
 	ss := sessions.NewSessionStore(storage.NewGoCache())
 
@@ -34,8 +35,8 @@ func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval 
 			records, err := ss.ListSessions()
 			if err != nil {
 				logr.Error("failed to list sessions", zap.Error(err))
-				m.IncError(workerName)
-				m.ObserveTick(workerName, time.Since(tickStart))
+				wm.IncError(workerName)
+				wm.ObserveTick(workerName, time.Since(tickStart))
 				continue
 			}
 
@@ -48,18 +49,46 @@ func WorkerCheckExpiredSessions(ctx context.Context, logr *zap.Logger, interval 
 					logr.Debug("session expired", zap.String("session_id", session.Id))
 					if err := ss.SaveSession(session); err != nil {
 						logr.Error("failed to update session", zap.Error(err))
-						m.IncError(workerName)
+						wm.IncError(workerName)
 					}
 				}
 			}
 
-			m.ObserveTick(workerName, time.Since(tickStart))
+			// reconcile session and dockerd gauges from the freshly listed records.
+			// Iterating the canonical status list ensures unused statuses drop to 0.
+			byStatus := make(map[enums.SessionStatus]float64)
+			byDockerd := make(map[string]float64)
+			for _, s := range records {
+				if s.DeletedAt != nil {
+					continue
+				}
+				byStatus[s.Status]++
+				if s.Status != enums.SessionStatusFinished &&
+					s.Status != enums.SessionStatusFailed &&
+					s.Status != enums.SessionStatusStopped {
+					byDockerd[s.DockerDId]++
+				}
+			}
+			for _, st := range []enums.SessionStatus{
+				enums.SessionStatusPending,
+				enums.SessionStatusRunning,
+				enums.SessionStatusStopped,
+				enums.SessionStatusFinished,
+				enums.SessionStatusFailed,
+			} {
+				sm.SetByStatus(st, byStatus[st])
+			}
+			for dockerd, n := range byDockerd {
+				sm.SetDockerdSessions(dockerd, n)
+			}
+
+			wm.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }
 
 // WorkerDockerDHealthCheck continuously checks the health status of Docker daemons.
-func WorkerDockerDHealthCheck(ctx context.Context, input chan string, logr *zap.Logger, interval time.Duration, m *workermetrics.WorkerMetrics) {
+func WorkerDockerDHealthCheck(ctx context.Context, input chan string, logr *zap.Logger, interval time.Duration, wm *workermetrics.WorkerMetrics, sm *sessionmetrics.SessionMetrics) {
 	const workerName = "dockerd_health"
 	sched := scheduler.NewRoundRobin()
 	healthMap := make(map[string]time.Time)
@@ -77,6 +106,8 @@ func WorkerDockerDHealthCheck(ctx context.Context, input chan string, logr *zap.
 			healthMap[dockerd] = time.Now()
 			sched.Append(dockerd)
 			logr.Debug("dockerd append", zap.String("dockerd_id", dockerd))
+			sm.SetDockerdWorkers("registered", float64(len(healthMap)))
+			sm.SetDockerdWorkers("healthy", float64(len(healthMap)))
 		case <-ticker.C:
 			tickStart := time.Now()
 			timeSnapshot := tickStart
@@ -89,13 +120,14 @@ func WorkerDockerDHealthCheck(ctx context.Context, input chan string, logr *zap.
 				}
 			}
 
-			m.ObserveTick(workerName, time.Since(tickStart))
+			sm.SetDockerdWorkers("healthy", float64(len(healthMap)))
+			wm.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }
 
 // WorkerRemoveFinishedSessions checks for finished sessions and marks them as deleted.
-func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interval time.Duration, m *workermetrics.WorkerMetrics) {
+func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interval time.Duration, wm *workermetrics.WorkerMetrics) {
 	const workerName = "cleanup"
 	ss := sessions.NewSessionStore(storage.NewGoCache())
 	finishedSessions := make(map[string]int)
@@ -115,8 +147,8 @@ func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interva
 			records, err := ss.ListSessions()
 			if err != nil {
 				logr.Error("failed to list sessions", zap.Error(err))
-				m.IncError(workerName)
-				m.ObserveTick(workerName, time.Since(tickStart))
+				wm.IncError(workerName)
+				wm.ObserveTick(workerName, time.Since(tickStart))
 				continue
 			}
 
@@ -132,13 +164,13 @@ func WorkerRemoveFinishedSessions(ctx context.Context, logr *zap.Logger, interva
 						logr.Debug("marking session as deleted", zap.String("session_id", session.Id))
 						if err := ss.SaveSession(session); err != nil {
 							logr.Error("failed to update session", zap.Error(err))
-							m.IncError(workerName)
+							wm.IncError(workerName)
 						}
 					}
 				}
 			}
 
-			m.ObserveTick(workerName, time.Since(tickStart))
+			wm.ObserveTick(workerName, time.Since(tickStart))
 		}
 	}
 }

@@ -132,13 +132,13 @@ func StartAPI(ctx context.Context, cfg *configs.APIConfig) error {
 	// start the workers
 	dockerdHealthChannel := make(chan string)
 	erg.Go(func() error {
-		workers.WorkerDockerDHealthCheck(ectx, dockerdHealthChannel, logr.Named("dockerd-health"), dockerdHealthCheckInterval, workerMetrics)
+		workers.WorkerDockerDHealthCheck(ectx, dockerdHealthChannel, logr.Named("dockerd-health"), dockerdHealthCheckInterval, workerMetrics, sessionMetrics)
 		logr.Info("docker daemon health check worker stopped")
 
 		return nil
 	})
 	erg.Go(func() error {
-		workers.WorkerCheckExpiredSessions(ectx, logr.Named("session-worker"), sessionStatusCheckInterval, workerMetrics)
+		workers.WorkerCheckExpiredSessions(ectx, logr.Named("session-worker"), sessionStatusCheckInterval, workerMetrics, sessionMetrics)
 		logr.Info("session status check worker stopped")
 
 		return nil
