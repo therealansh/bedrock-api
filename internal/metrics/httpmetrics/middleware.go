@@ -12,7 +12,16 @@ import (
 // (c.Path()); unmatched requests are bucketed as route="unknown". Status codes
 // are collapsed into status classes (2xx, 3xx, 4xx, 5xx) to keep label
 // cardinality bounded.
+//
+// Safe to call on a nil receiver: returns a passthrough middleware that
+// records no metrics, matching the nil-safety contract of the other
+// internal/metrics packages.
 func (m *HTTPMetrics) Middleware() echo.MiddlewareFunc {
+	if m == nil {
+		return func(next echo.HandlerFunc) echo.HandlerFunc {
+			return next
+		}
+	}
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			m.inFlight.Inc()

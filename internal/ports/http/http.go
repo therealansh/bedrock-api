@@ -57,9 +57,7 @@ func (h HTTPServer) Serve() error {
 
 	// metrics middleware must be registered before other middleware so it
 	// observes the full handler duration including downstream middleware.
-	if h.httpMetrics != nil {
-		e.Use(h.httpMetrics.Middleware())
-	}
+	e.Use(h.httpMetrics.Middleware())
 
 	// set the middlewares
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{

@@ -81,3 +81,22 @@ func TestMiddlewareBucketsUnknownRoutes(t *testing.T) {
 		t.Errorf("requests_total{unknown,4xx} = %v, want 1", got)
 	}
 }
+
+func TestMiddlewareIsNilSafe(t *testing.T) {
+	var m *httpmetrics.HTTPMetrics
+	mw := m.Middleware()
+
+	e := echo.New()
+	e.Use(mw)
+	e.GET("/x", func(c *echo.Context) error {
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
